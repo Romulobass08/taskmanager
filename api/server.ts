@@ -1,0 +1,102 @@
+import { existsSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { boardRouter } from './routes/board.js'
+import { googleRouter } from './routes/google.js'
+import { attachBoardSockets } from './sockets/board.js'
+import { createPool } from 'mysql2/promise'
+import winston from 'winston'
+import { z } from 'zod'
+import { createApp } from './app.js'
+import { databaseEnv, databaseOptions } from './db-config.js'
+import { diagnosticDetails } from './diagnostics.js'
+import { deleteExpiredSessions, mysqlStore } from './store.js'
+
+if (process.env.NODE_ENV !== 'production' && existsSync('.env')) process.loadEnvFile('.env')
+
+const config = z.object({
+  PORT: z.coerce.number().int().min(1).max(65535).default(3003),
+  HOST: z.string().default('127.0.0.1'),
+  WEB_ORIGIN: z.url(),
+  APP_ORIGIN: z.url(),
+  COOKIE_SECURE: z.enum(['true', 'false']).default('true'),
+  JWT_SECRET: z.string().refine(value => Buffer.byteLength(value) >= 32 && !value.startsWith('<')),
+}).safeParse(process.env)
+const dbConfig = databaseEnv.safeParse(process.env)
+
+if (!config.success || !dbConfig.success) {
+  const issues = [...(config.error?.issues ?? []), ...(dbConfig.error?.issues ?? [])]
+  process.stderr.write('Configuração inválida. Confira: ' + issues.map(issue => issue.path.join('.')).join(', ') + '\n')
+  process.exit(1)
+}
+
+const env = config.data
+const production = process.env.NODE_ENV === 'production'
+const webOrigin = new URL(env.WEB_ORIGIN).origin
+const appOrigin = new URL(env.APP_ORIGIN).origin
+if (production && (env.COOKIE_SECURE !== 'true' || dbConfig.data.DB_PROFILE !== 'tidb'
+    || !dbConfig.data.DB_HOST.toLowerCase().endsWith('.tidbcloud.com')
+    || env.WEB_ORIGIN !== webOrigin || env.APP_ORIGIN !== appOrigin
+    || !webOrigin.startsWith('https://') || !appOrigin.startsWith('https://'))) {
+  process.stderr.write('Produção exige TiDB Cloud, origens HTTPS exatas e cookies Secure.\n')
+  process.exit(1)
+}
+let pool: ReturnType<typeof createPool>
+try {
+  pool = createPool({ ...databaseOptions(dbConfig.data), connectionLimit: 10, queueLimit: 30 })
+} catch (error) {
+  process.stderr.write(JSON.stringify({ etapa: 'mysql.configurar', ...diagnosticDetails(error) }) + '\n')
+  process.exit(1)
+}
+const origins = production ? [webOrigin] : [webOrigin, appOrigin]
+const googleId = process.env.GOOGLE_CLIENT_ID
+const googleSecret = process.env.GOOGLE_CLIENT_SECRET
+const app = createApp(mysqlStore(pool), {
+  secret: env.JWT_SECRET,
+  origins,
+  board: boardRouter(pool, workspace => {
+    void sockets.publish(workspace).catch(error => logger.warn('Falha ao avisar sobre mudança.', diagnosticDetails(error)))
+  }),
+  google: googleId && googleSecret ? establish => googleRouter(pool, {
+    clientId: googleId, clientSecret: googleSecret, webOrigin, callbackOrigin: production ? webOrigin : appOrigin, secret: env.JWT_SECRET,
+    secureCookie: env.COOKIE_SECURE === 'true',
+  }, establish) : undefined,
+  secureCookie: env.COOKIE_SECURE === 'true',
+  registrationEnabled: !production,
+})
+
+const server = createServer(app)
+const sockets = attachBoardSockets(server, pool, env.JWT_SECRET, origins)
+server.listen(env.PORT, env.HOST, () => {
+  process.stdout.write('API ouvindo na porta ' + env.PORT + '\n')
+  cleanSessions()
+})
+
+const logger = winston.createLogger({
+  format: winston.format.combine(winston.format.timestamp(), winston.format.json()),
+  transports: [new winston.transports.Console()],
+})
+let cleanup: Promise<void> | undefined
+
+function cleanSessions() {
+  if (cleanup) return
+  cleanup = deleteExpiredSessions(pool).catch(error => {
+    logger.warn('Falha ao limpar sessões expiradas.', {
+      etapa: 'sessoes.limpar',
+      ...diagnosticDetails(error),
+    })
+  }).finally(() => { cleanup = undefined })
+}
+
+const cleanupTimer = setInterval(cleanSessions, 5 * 60_000)
+cleanupTimer.unref()
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    clearInterval(cleanupTimer)
+    sockets.close()
+    server.close(async () => {
+      await cleanup
+      await pool.end()
+    })
+  })
+}

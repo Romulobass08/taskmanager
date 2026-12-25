@@ -1,0 +1,31 @@
+{
+  "name": "TaskManager",
+  "repository": "https://github.com/Romulobass08/taskmanager",
+  "serviceName": "taskmanager-api",
+  "schema": "taskmanager",
+  "localPorts": {
+    "web": 5176,
+    "api": 3003,
+    "mysql": 3311
+  },
+  "tlsHost": "gateway01.us-west-2.prod.aws.tidbcloud.com",
+  "tlsPort": 4000,
+  "caFile": "C:/Projetos/Certificados/TiDB/isrgrootx1.pem",
+  "webSocket": true,
+  "migratorSuffix": "tm_migrator",
+  "apiSuffix": "tm_api",
+  "apiGrants": {
+    "TblUsuario": "SELECT",
+    "TblSessao": "SELECT, INSERT, UPDATE, DELETE",
+    "TblSessaoTokenAnterior": "SELECT, INSERT, UPDATE",
+    "TblWorkspace": "SELECT, INSERT, UPDATE",
+    "TblWorkspaceMembro": "SELECT, INSERT, UPDATE, DELETE",
+    "TblProjeto": "SELECT, INSERT, UPDATE",
+    "TblTarefa": "SELECT, INSERT, UPDATE",
+    "TblComentario": "SELECT, INSERT",
+    "TblEtiqueta": "SELECT, INSERT, UPDATE",
+    "TblTarefaEtiqueta": "SELECT, INSERT, DELETE",
+    "TblHistoricoTarefa": "SELECT, INSERT",
+    "TblIdentidadeGoogle": "SELECT"
+  }
+}

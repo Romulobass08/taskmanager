@@ -1,0 +1,32 @@
+name: Verificar TaskManager
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    env:
+      VITE_SOCKET_ORIGIN: https://api.example.invalid
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:web
+      - name: Ambiente MySQL isolado com TLS
+        shell: pwsh
+        run: |
+          ./scripts/Initialize-Local.ps1 -OpenSsl (Get-Command openssl).Source
+          docker compose up -d --build --wait --wait-timeout 180
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: npm run seed
+      - run: npm run test:integration
+      - name: Encerrar ambiente do job
+        if: always()
+        run: docker compose down
