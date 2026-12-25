@@ -1,3 +1,4 @@
+import { demoEmail } from './demo-account.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import bcrypt from 'bcrypt'
 import cookieParser from 'cookie-parser'
@@ -91,13 +92,16 @@ export function createApp(store: Store, config: {
     }
     const user = await store.sessionUser(claims.sid)
     if (!user || String(user.id) !== claims.sub) throw invalidSession()
+    if (user.email === demoEmail && (user.papel !== 'usuario' || !['GET', 'HEAD'].includes(req.method))) {
+      throw new HttpError(403, 'A demonstração é somente leitura.')
+    }
     res.locals.user = user
     next()
   }
 
   function authorize(role: User['papel']): RequestHandler {
     return (_req, res, next) => {
-      if (res.locals.user.papel !== role) throw new HttpError(403, 'Permissão insuficiente.')
+      if (res.locals.user.email === demoEmail || res.locals.user.papel !== role) throw new HttpError(403, 'Permissão insuficiente.')
       next()
     }
   }
@@ -142,17 +146,36 @@ export function createApp(store: Store, config: {
     reply(res, 201, 'Conta criada. Entre para continuar.')
   })
 
+  async function openSession(res: Response, userId: number) {
+    const id = randomUUID()
+    const refresh = randomBytes(32).toString('hex')
+    await store.createSession(id, userId, tokenHash(refresh))
+    const user = await store.sessionUser(id)
+    if (!user) throw invalidSession()
+    sendSession(res, user, id, refresh)
+  }
+
+  async function demoAccount() {
+    const account = await store.findAccount(demoEmail)
+    return account?.ativo && account.papel === 'usuario' ? account : undefined
+  }
+
+  app.get('/api/auth/demo', async (_req, res) => {
+    reply(res, 200, 'Disponibilidade da demonstração.', [{ disponivel: Boolean(await demoAccount()) }])
+  })
+
+  app.post('/api/auth/demo', allowedOrigin, authLimiter, async (_req, res) => {
+    const account = await demoAccount()
+    if (!account) throw new HttpError(503, 'Demonstração indisponível no momento.')
+    await openSession(res, account.id)
+  })
+
   app.post('/api/auth/login', allowedOrigin, authLimiter, async (req, res) => {
     const data = loginInput.parse(req.body)
     const account = await store.findAccount(data.email)
     const matches = await bcrypt.compare(data.senha, account?.ativo ? account.senhaHash : dummyHash)
-    if (!account?.ativo || !matches) throw new HttpError(401, 'E-mail ou senha inválidos.')
-    const id = randomUUID()
-    const refresh = randomBytes(32).toString('hex')
-    await store.createSession(id, account.id, tokenHash(refresh))
-    const user = await store.sessionUser(id)
-    if (!user) throw invalidSession()
-    sendSession(res, user, id, refresh)
+    if (!account?.ativo || !matches || account.email === demoEmail) throw new HttpError(401, 'E-mail ou senha inválidos.')
+    await openSession(res, account.id)
   })
 
   app.post('/api/auth/refresh', allowedOrigin, async (req, res) => {

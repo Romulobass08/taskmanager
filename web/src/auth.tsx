@@ -20,6 +20,7 @@ export function errorMessage(error: unknown) {
 }
 
 type Auth = {
+  demo: () => Promise<void>
   token: string | null
   user: User | null
   loading: boolean
@@ -39,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pending = useRef<Promise<void> | null>(null)
   const active = useRef(false)
 
-  async function updateSession(path: 'login' | 'refresh', data?: Credentials) {
+  async function updateSession(path: 'login' | 'refresh' | 'demo', data?: Credentials) {
     try {
       const response = await api.post<Envelope<Session>>('/auth/' + path, data)
       const session = response.data.resultado[0]
@@ -51,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(profile.data.resultado[0])
       setRestoreError(null)
     } catch (error) {
-      if (path === 'login') throw error
+      if (path !== 'refresh') throw error
       active.current = false
       setToken(null)
       setUser(null)
@@ -94,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider value={{
       token, user, loading, restoreError, restore, logout,
       login: data => updateSession('login', data),
+      demo: () => updateSession('demo'),
       register: async data => { await api.post('/auth/register', data) },
     }}>
       {children}

@@ -193,7 +193,9 @@ export function Board() {
       <h2>Workspaces</h2>
       {workspaces.map(item => <SoftButton key={item.id} aria-pressed={workspaceId === item.id}
         onClick={() => chooseWorkspace(item.id)}>{item.nome}</SoftButton>)}
-      <SoftButton onClick={() => setDialog('workspace')}>Novo workspace</SoftButton>
+      {auth.user?.email === 'demo@taskmanager.example.test'
+        ? <small>Demonstração somente leitura</small>
+        : <SoftButton onClick={() => setDialog('workspace')}>Novo workspace</SoftButton>}
       {current && <><small>{roles[current.papel]}</small>
         {manager && <SoftButton onClick={() => setDialog('workspace-name')}>Editar workspace</SoftButton>}
         <SoftButton onClick={() => setDialog('membros')}>Membros</SoftButton>

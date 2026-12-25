@@ -1,3 +1,4 @@
+import { demoEmail } from '../demo-account.js'
 import { Router, type RequestHandler } from 'express'
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
@@ -104,6 +105,7 @@ export function boardRouter(pool: Pool, publish: (workspaceId: number) => void) 
   }))
   router.post('/workspaces/:workspace/membros', scoped(managers, true, async (db, workspace, _user, req, role) => {
     const data = z.strictObject({ email: z.email().max(254), papel: z.enum(roles) }).parse(req.body)
+    if (data.email.toLowerCase() === demoEmail) throw new HttpError(403, 'A conta demonstrativa tem workspace exclusivo.')
     const [[member]] = await db.execute<RowDataPacket[]>('SELECT id FROM TblUsuario WHERE email=? AND ativo=TRUE',
       [data.email.toLowerCase()])
     if (!member) throw new HttpError(404, 'Usuário não encontrado.')

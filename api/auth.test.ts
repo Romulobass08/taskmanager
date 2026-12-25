@@ -9,6 +9,8 @@ import { createApp } from './app.js'
 import { diagnosticDetails } from './diagnostics.js'
 import { databaseEnv, databaseOptions } from './db-config.js'
 import type { Store, User } from './store.js'
+import { Router } from 'express'
+import { demoEmail } from './demo-account.js'
 
 const origin = 'http://localhost:5173'
 const secret = 'valor-ficticio-usado-apenas-pelos-testes'
@@ -62,8 +64,10 @@ test('diagnóstico retorna apenas códigos conhecidos, sem dados brutos da falha
   })
 })
 
-function setup(registrationEnabled = true) {
-  let account: (User & { senhaHash: string; ativo: boolean }) | undefined
+function setup(registrationEnabled = true, demo = false) {
+  let account: (User & { senhaHash: string; ativo: boolean }) | undefined = demo
+    ? { id: 1, nome: 'Visitante', email: demoEmail, papel: 'usuario', senhaHash: '', ativo: true }
+    : undefined
   const sessions = new Map<string, { userId: number; hash: string; previous: Set<string> }>()
   const store: Store = {
     async health() {},
@@ -92,7 +96,9 @@ function setup(registrationEnabled = true) {
       if (session && (session.hash === hash || session.previous.has(hash))) sessions.delete(id)
     },
   }
-  const client = request(createApp(store, { origins: [origin], secret, secureCookie: false, bcryptCost: 4, registrationEnabled }))
+  const board = Router()
+  board.post('/workspaces', (_req, res) => { res.sendStatus(201) })
+  const client = request(createApp(store, { origins: [origin], secret, secureCookie: false, bcryptCost: 4, registrationEnabled, board }))
   return {
     client,
     register: () => client.post('/api/auth/register').set('Origin', origin).send(registration),
@@ -101,6 +107,17 @@ function setup(registrationEnabled = true) {
     makeAdmin: () => { if (account) account.papel = 'admin' },
   }
 }
+
+test('sessão pública do quadro não cria workspaces nem recebe permissão administrativa', async () => {
+  const { client } = setup(true, true)
+  await client.post('/api/auth/register').set('Origin', origin).send({ ...registration, email: demoEmail }).expect(400)
+  await client.post('/api/auth/demo').set('Origin', 'https://other.example.test').expect(403)
+  const login = await client.post('/api/auth/demo').set('Origin', origin).expect(200)
+  const token = 'Bearer ' + login.body.resultado[0].accessToken
+  await client.get('/api/me').set('Authorization', token).expect(200)
+  await client.post('/api/workspaces').set('Authorization', token).send({ nome: 'Bloqueado' }).expect(403)
+  await client.get('/api/admin').set('Authorization', token).expect(403)
+})
 
 function refreshCookie(header: unknown) {
   const cookies: readonly unknown[] = Array.isArray(header) ? header : [header]

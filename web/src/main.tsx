@@ -86,6 +86,14 @@ function AccessForm({ signup = false }: { signup?: boolean }) {
   const location = useLocation()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [demoAvailable, setDemoAvailable] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    void api.get('/auth/demo', { signal: controller.signal }).then(response => {
+      setDemoAvailable(response.data.resultado?.[0]?.disponivel === true)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [])
   const [googleEnabled, setGoogleEnabled] = useState(false)
   useEffect(() => {
     if (signup) return
@@ -142,6 +150,13 @@ function AccessForm({ signup = false }: { signup?: boolean }) {
           {signup && <Muted id="password-help">Use pelo menos 12 caracteres e até 72 bytes.</Muted>}
           <Button type="submit" disabled={busy}>{busy ? 'Aguarde…' : signup ? 'Criar conta' : 'Entrar'}</Button>
         </Form>
+    {!signup && demoAvailable && <Button type="button" disabled={busy} onClick={async () => {
+      setBusy(true)
+      setError('')
+      try { await auth.demo() }
+      catch (failure) { setError(errorMessage(failure)) }
+      finally { setBusy(false) }
+    }}>Experimentar demonstração</Button>}
         {!signup && googleEnabled && <a href={api.defaults.baseURL + '/auth/google/start'}>Continuar com Google</a>}
         {!signup && new URLSearchParams(location.search).has('google') && <ErrorMessage>Não foi possível entrar com Google.</ErrorMessage>}
         {signup && <p>Já tem conta? <Link to="/login">Entrar</Link></p>}

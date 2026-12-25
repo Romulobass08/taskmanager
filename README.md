@@ -1,5 +1,10 @@
 # TaskManager
 
+## Demonstração pública
+
+Abra o [site publicado](https://taskmanager-romulobass08.vercel.app/login) e escolha **Experimentar demonstração**. O botão cria uma sessão individual sem exigir cadastro ou senha. A demonstração oferece quadro e atividade de um workspace fictício. A sessão pública não cria workspaces e não aceita convites para workspaces privados.
+
+
 Quadro colaborativo para organizar projetos e acompanhar tarefas por workspace. O servidor verifica o papel e a sessão antes de aceitar operações. A API e a interface têm builds independentes.
 
 ![Quadro Kanban no desktop](docs/capturas/quadro-1366.png)
