@@ -1,7 +1,8 @@
 import { DemoAccess } from './DemoAccess.js'
 import { isTemporaryReadError } from './demo-read.js'
-import { Board } from './pages/Board.js'
-import { useEffect, useState, type FormEvent } from 'react'
+import { Brand } from './pages/Board.styles.js'
+import { ListTodo, Radio, Users } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { styled, ThemeProvider } from 'styled-components'
@@ -9,19 +10,23 @@ import { api, AuthProvider, errorMessage, useAuth } from './auth.js'
 import { Button, ErrorMessage, Input, Loading } from './components.js'
 import { GlobalStyle, theme } from './theme.js'
 
+const Board = lazy(() => import('./pages/Board.js').then(module => ({ default: module.Board })))
+
 const Header = styled.header`
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   padding: 18px clamp(18px, 5vw, 72px);
-  background: ${({ theme }) => theme.dark};
+  background: #191625;
+  border-bottom: 1px solid #382e48;
   color: white;
   a { color: white; font-weight: 650; text-decoration: none; }
 `
 
-const Main = styled.main`
-  max-width: 1680px;
+const Main = styled.div`
+  &[data-board="true"] { max-width: none; padding: 0; }
+  max-width: 1160px;
   margin: auto;
   padding: clamp(22px, 5vw, 56px) clamp(16px, 4vw, 36px);
 `
@@ -47,6 +52,8 @@ const Card = styled.section`
 const Intro = styled(Card)`
   flex: 1 1 265px;
   justify-content: center;
+  ul { list-style: none; display: flex; flex-direction: column; gap: 10px; padding: 0; margin: 8px 0 0; }
+  li { display: flex; gap: 8px; align-items: center; color: #ddc9fc; }
   color: ${({ theme }) => theme.dark};
   background: ${({ theme }) => theme.accent};
   h2 { font-size: clamp(1.45rem, 3vw, 2.15rem); line-height: 1.2; }
@@ -129,8 +136,9 @@ function AccessForm({ signup = false }: { signup?: boolean }) {
   return (
     <AuthLayout>
       <Intro as="aside">
-        <h2>Trabalho em equipe</h2>
+        <h2>Projetos claros, equipes alinhadas</h2>
         <p>Organize projetos, acompanhe prazos e mova tarefas no quadro compartilhado.</p>
+        <ul><li><ListTodo size={18} /> Quadro Kanban</li><li><Users size={18} /> Equipes e responsáveis</li><li><Radio size={18} /> Atualizações em tempo real</li></ul>
       </Intro>
       <FormCard>
         <h1>{signup ? 'Criar conta' : 'Entrar'}</h1>
@@ -169,22 +177,29 @@ function ProtectedRoute() {
   return auth.user ? <Outlet /> : <Navigate to="/login" replace />
 }
 
+function AppLayout() {
+  const board = useLocation().pathname === '/dashboard'
+  return <>
+    {!board && <Header><Link to="/"><Brand><span aria-hidden="true"><i /><i /><i /></span> TaskManager</Brand></Link></Header>}
+    <Main data-board={board}>
+      <Routes>
+        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/login" element={<AccessForm key="login" />} />
+        <Route path="/cadastro" element={showSignup ? <AccessForm key="signup" signup /> : <Navigate to="/login" replace />} />
+        <Route element={<ProtectedRoute />}><Route path="/dashboard" element={<Suspense fallback={<Loading />}><Board /></Suspense>} /></Route>
+        <Route path="*" element={<Card><h1>Página não encontrada</h1><Link to="/">Voltar ao início</Link></Card>} />
+      </Routes>
+    </Main>
+  </>
+}
+
 function App() {
   return (
     <ThemeProvider theme={theme}>
       <GlobalStyle />
       <BrowserRouter>
         <AuthProvider>
-          <Header><Link to="/">TaskManager</Link></Header>
-          <Main>
-            <Routes>
-              <Route path="/" element={<Navigate to="/login" replace />} />
-              <Route path="/login" element={<AccessForm key="login" />} />
-              <Route path="/cadastro" element={showSignup ? <AccessForm key="signup" signup /> : <Navigate to="/login" replace />} />
-              <Route element={<ProtectedRoute />}><Route path="/dashboard" element={<Board />} /></Route>
-              <Route path="*" element={<Card><h1>Página não encontrada</h1><Link to="/">Voltar ao início</Link></Card>} />
-            </Routes>
-          </Main>
+          <AppLayout />
         </AuthProvider>
       </BrowserRouter>
     </ThemeProvider>

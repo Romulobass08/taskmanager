@@ -1,28 +1,22 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Activity, BookOpen, Boxes, CheckCheck, ChevronRight, CircleHelp, FlaskConical, Folder, LayoutDashboard, LayoutPanelLeft, LogOut, PanelLeftClose, Plus, Radio, RotateCcw, Search, Settings, Users } from 'lucide-react'
+
+import { HowItWorks, Tour } from './BoardGuide.js'
+import { Avatar, Kanban } from './Kanban.js'
+import { moveTask, priorities, shortDate, stages, type Activity as ActivityEntry, type Move, type Project, type Status, type Task, type TaskPage } from './board-data.js'
 import { io } from 'socket.io-client'
 import { api, errorMessage, useAuth } from '../auth.js'
 import { Button, ErrorMessage, Modal } from '../components.js'
-import { Shell, Sidebar, Content, Row, SoftButton, Panel, Columns, Column, TaskCard, StackedForm } from './Board.styles.js'
+import { Shell, Sidebar, Content, Row, SoftButton, Panel, StackedForm, Brand, ProjectHeader, Toolbar, Topbar } from './Board.styles.js'
 
-const stages = [
-  ['backlog', 'Backlog'], ['fazer', 'A fazer'], ['andamento', 'Em andamento'],
-  ['revisao', 'Em revisão'], ['concluido', 'Concluído'],
-] as const
-const priorities = { baixa: 'Baixa', media: 'Média', alta: 'Alta', urgente: 'Urgente' }
+const Dashboard = lazy(() => import('./Dashboard.js').then(module => ({ default: module.Dashboard })))
+
 const roles = { proprietario: 'Proprietário', administrador: 'Administrador', membro: 'Membro', visualizador: 'Visualizador' }
-type Status = typeof stages[number][0]
 type Role = keyof typeof roles
 type Workspace = { id: number; nome: string; papel: Role }
 type Member = { id: number; nome: string; papel: Role }
-type Project = { id: number; nome: string; descricao: string; responsavelId: number | null; arquivado: number;
-  tarefas: number; concluidas: number; emAndamento: number; atrasadas: number } & Record<keyof typeof priorities, number>
-type Task = { id: number; titulo: string; descricao: string; responsavelId: number | null; prioridade: keyof typeof priorities;
-  status: Status; versao: number; prazo: string | null; responsavel: string | null; etiquetas: string[] }
-type Activity = { id: number; nome: string; acao: string; titulo?: string }
 type Comment = { id: number; nome: string; texto: string }
-type TaskPage = { tarefas: Task[]; temMais: boolean }
-type Detail = { comentarios: Comment[]; historico: Activity[] }
+type Detail = { comentarios: Comment[]; historico: ActivityEntry[] }
 type Dialog = 'workspace' | 'workspace-name' | 'projeto' | 'editar-projeto' | 'tarefa' | 'detalhe' | 'membros' | 'sair'
 
 export function Board() {
@@ -32,7 +26,7 @@ export function Board() {
   const [projects, setProjects] = useState<Project[]>([])
   const [projectId, setProjectId] = useState(0)
   const [members, setMembers] = useState<Member[]>([])
-  const [activity, setActivity] = useState<Activity[]>([])
+  const [activity, setActivity] = useState<ActivityEntry[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [filter, setFilter] = useState({ busca: '', status: '', prioridade: '', responsavelId: '', ate: '' })
@@ -46,7 +40,21 @@ export function Board() {
   const [selected, setSelected] = useState<Task | null>(null)
   const [detail, setDetail] = useState<Detail | null>(null)
   const lastEvent = useRef('')
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 7 } }))
+  const [view, setView] = useState<'board' | 'overview' | 'guide'>('board')
+  const [collapsed, setCollapsed] = useState(() => window.matchMedia('(max-width: 820px)').matches)
+  const [tour, setTour] = useState<number | null>(null)
+  const [resumeTour, setResumeTour] = useState(0)
+  const [simulation, setSimulation] = useState(false)
+  const [moves, setMoves] = useState<Record<number, Move[]>>({})
+  const [workspaceTasks, setWorkspaceTasks] = useState<Record<number, Task[]> | null>(null)
+  const [overviewError, setOverviewError] = useState('')
+  const [taskLoading, setTaskLoading] = useState(true)
+  const [workspaceLoading, setWorkspaceLoading] = useState(false)
+  const [pendingMove, setPendingMove] = useState<(Move & { project: number }) | null>(null)
+  const moveInFlight = useRef(false)
+  const demo = auth.user?.email === 'demo@taskmanager.example.test'
+  const simulating = demo && simulation
+  const needsWorkspaceTasks = view === 'overview' || simulating
   const current = workspaces.find(item => item.id === workspaceId)
   const project = projects.find(item => item.id === projectId)
   const writable = Boolean(current && current.papel !== 'visualizador' && !project?.arquivado)
@@ -74,29 +82,54 @@ export function Board() {
   useEffect(() => {
     if (!workspaceId || !auth.token) return
     const controller = new AbortController()
+    setWorkspaceLoading(true)
     Promise.all([
       load<Project>(base + '/projetos', controller.signal),
       load<Member>(base + '/membros', controller.signal),
-      load<Activity>(base + '/atividade', controller.signal),
+      load<ActivityEntry>(base + '/atividade', controller.signal),
     ]).then(([rows, memberRows, recent]) => {
       setProjects(rows)
       setMembers(memberRows)
       setActivity(recent)
       setProjectId(previous => rows.some(row => row.id === previous) ? previous : (rows[0]?.id ?? 0))
     }).catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) })
+      .finally(() => { if (!controller.signal.aborted) setWorkspaceLoading(false) })
     return () => controller.abort()
   }, [workspaceId, auth.token, revision])
 
   useEffect(() => {
     if (!workspaceId || !projectId || !auth.token) return
     const controller = new AbortController()
+    setTaskLoading(true)
     const params = { ...Object.fromEntries(Object.entries(filter).filter(([, value]) => value)), pagina: page }
     load<TaskPage>(taskPath, controller.signal, params).then(([result]) => {
       setTasks(result.tarefas)
       setHasMore(result.temMais)
-    }).catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) })
+      setPendingMove(null)
+    }).catch(failure => { if (!controller.signal.aborted) { setPendingMove(null); setError(errorMessage(failure)) } })
+      .finally(() => { if (!controller.signal.aborted) setTaskLoading(false) })
     return () => controller.abort()
   }, [workspaceId, projectId, auth.token, filter, page, revision])
+
+  useEffect(() => {
+    if (!needsWorkspaceTasks || !workspaceId || !auth.token || workspaceLoading) return
+    const controller = new AbortController()
+    setOverviewError('')
+    Promise.all(projects.filter(item => !item.arquivado || (simulating && item.id === projectId)).map(async item => {
+      const list: Task[] = []
+      let pageNumber = 1
+      let more = true
+      while (more && !controller.signal.aborted) {
+        const [result] = await load<TaskPage>(base + '/projetos/' + item.id + '/tarefas', controller.signal, { pagina: pageNumber })
+        list.push(...result.tarefas)
+        more = result.temMais
+        pageNumber += 1
+      }
+      return [item.id, list] as const
+    })).then(entries => { if (!controller.signal.aborted) setWorkspaceTasks(Object.fromEntries(entries)) })
+      .catch(failure => { if (!controller.signal.aborted) setOverviewError(errorMessage(failure)) })
+    return () => controller.abort()
+  }, [needsWorkspaceTasks, projects, workspaceId, auth.token, workspaceLoading, simulating, projectId])
 
   useEffect(() => {
     if (!workspaceId || !auth.token) return
@@ -142,7 +175,12 @@ export function Board() {
   }
 
   function chooseWorkspace(next: number) {
+    if (next === workspaceId) return
     setWorkspaceId(next)
+    setWorkspaceTasks(null)
+    setMembers([])
+    setActivity([])
+    setWorkspaceLoading(true)
     setProjects([])
     setTasks([])
     setProjectId(0)
@@ -151,21 +189,32 @@ export function Board() {
   }
 
   function chooseProject(next: number) {
+    setView('board')
+    if (window.matchMedia('(max-width: 820px)').matches) setCollapsed(true)
+    if (next === projectId) return
     setProjectId(next)
     setPage(1)
     setTasks([])
+    setTaskLoading(true)
     setDialog(null)
   }
 
-  function move(task: Task, status: Status, before?: number) {
-    if (!writable || before === task.id) return
-    void mutate('patch', taskPath + '/' + task.id + '/ordem', { status, versao: task.versao, antesDe: before }, false)
-  }
-
-  function drop(event: DragEndEvent) {
-    const task = tasks.find(item => item.id === event.active.id)
-    const destination = event.over?.data.current as { status?: Status; before?: number } | undefined
-    if (task && destination?.status) move(task, destination.status, destination.before)
+  async function move(task: Task, status: Status, before?: number) {
+    if (before === task.id || busy || moveInFlight.current || (!writable && !simulating)) return
+    const change = { id: task.id, status, before }
+    if (simulating) {
+      setMoves(previous => ({ ...previous, [projectId]: [...(previous[projectId] ?? []), change] }))
+      return
+    }
+    moveInFlight.current = true
+    setPendingMove({ ...change, project: projectId })
+    try {
+      if (!(await mutate('patch', taskPath + '/' + task.id + '/ordem', { status, versao: task.versao, antesDe: before }, false))) {
+        setPendingMove(null)
+      }
+    } finally {
+      moveInFlight.current = false
+    }
   }
 
   function submitTask(event: FormEvent<HTMLFormElement>) {
@@ -181,56 +230,107 @@ export function Board() {
     void mutate(selected ? 'patch' : 'post', selected ? taskPath + '/' + selected.id : taskPath, payload)
   }
 
-  const taskTotals = projects.filter(item => !item.arquivado).reduce((total, item) => ({
-    count: total.count + Number(item.tarefas), done: total.done + Number(item.concluidas),
-    late: total.late + Number(item.atrasadas), working: total.working + Number(item.emAndamento),
-  }), { count: 0, done: 0, late: 0, working: 0 })
+  const dashboardTasks = Object.fromEntries(Object.entries(workspaceTasks ?? {}).map(([id, list]) => [
+    id, simulating ? (moves[Number(id)] ?? []).reduce(moveTask, list) : list,
+  ]))
+  const simulatedTasks = dashboardTasks[projectId] ?? []
+  const visibleTasks = simulating ? simulatedTasks.filter(task =>
+    (!filter.busca || (task.titulo + ' ' + task.descricao).toLocaleLowerCase().includes(filter.busca.toLocaleLowerCase())) &&
+    (!filter.status || task.status === filter.status) &&
+    (!filter.prioridade || task.prioridade === filter.prioridade) &&
+    (!filter.responsavelId || task.responsavelId === Number(filter.responsavelId)) &&
+    (!filter.ate || (task.prazo && task.prazo <= filter.ate))) :
+    pendingMove?.project === projectId ? moveTask(tasks, pendingMove) : tasks
+  const collaborators = members.filter(member => member.papel !== 'visualizador')
+  const projectTotal = simulating ? simulatedTasks.length : Number(project?.tarefas ?? 0)
+  const projectDone = simulating ? simulatedTasks.filter(task => task.status === 'concluido').length : Number(project?.concluidas ?? 0)
+  const projectPercent = projectTotal ? Math.round(100 * projectDone / projectTotal) : 0
+  const activeTitle = view === 'overview' ? 'Visão geral' : view === 'guide' ? 'Como funciona' : project?.nome ?? 'Quadro Kanban'
 
-  return <Shell>
-    <Sidebar aria-label="Navegação de workspaces e projetos">
-      <strong>{auth.user?.nome}</strong>
-      <SoftButton onClick={() => setDialog('sair')}>Sair</SoftButton>
-      <h2>Workspaces</h2>
-      {workspaces.map(item => <SoftButton key={item.id} aria-pressed={workspaceId === item.id}
-        onClick={() => chooseWorkspace(item.id)}>{item.nome}</SoftButton>)}
-      {auth.user?.email === 'demo@taskmanager.example.test'
-        ? <small>Demonstração somente leitura</small>
-        : <SoftButton onClick={() => setDialog('workspace')}>Novo workspace</SoftButton>}
-      {current && <><small>{roles[current.papel]}</small>
-        {manager && <SoftButton onClick={() => setDialog('workspace-name')}>Editar workspace</SoftButton>}
-        <SoftButton onClick={() => setDialog('membros')}>Membros</SoftButton>
-        <h2>Projetos</h2>
-        {projects.map(item => <SoftButton key={item.id} aria-pressed={item.id === projectId}
-          onClick={() => chooseProject(item.id)}>{item.nome}{Boolean(item.arquivado) && ' · Arquivado'}</SoftButton>)}
-        {current.papel !== 'visualizador' && <SoftButton onClick={() => setDialog('projeto')}>Novo projeto</SoftButton>}
-      </>}
+  function show(next: typeof view) {
+    setView(next)
+    if (window.matchMedia('(max-width: 820px)').matches) setCollapsed(true)
+  }
+
+  function tryBoard() {
+    setTour(null)
+    if (demo) setSimulation(true)
+    show('board')
+  }
+
+  return <Shell data-collapsed={collapsed}>
+    <Sidebar aria-label="Navegação de workspaces e projetos" hidden={collapsed}>
+      <Brand><span aria-hidden="true"><i /><i /><i /></span> TaskManager</Brand>
+      <label className="workspace-picker"><span>Workspace</span>
+        <select title={current?.nome} aria-label="Workspace" value={workspaceId} onChange={event => chooseWorkspace(Number(event.target.value))}>
+          {!workspaceId && <option value={0}>Selecionar workspace</option>}
+          {workspaces.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
+        </select>
+      </label>
+      {current && <small className="role">{roles[current.papel]}</small>}
+      <nav aria-label="Seções">
+        <SoftButton aria-pressed={view === 'overview'} onClick={() => show('overview')}><LayoutDashboard size={17} />Visão geral</SoftButton>
+        <SoftButton aria-pressed={view === 'board'} onClick={() => show('board')}><LayoutPanelLeft size={17} />Quadro Kanban</SoftButton>
+        {current && <SoftButton onClick={() => setDialog('membros')}><Users size={17} />Membros</SoftButton>}
+      </nav>
+      <div className="side-label">Projetos</div>
+      <nav aria-label="Projetos">
+        {projects.map(item => <SoftButton key={item.id} aria-current={item.id === projectId && view === 'board' ? 'page' : undefined}
+          onClick={() => chooseProject(item.id)}><Folder size={16} />{item.nome}{Boolean(item.arquivado) && ' · Arquivado'}</SoftButton>)}
+        {current && current.papel !== 'visualizador' && <SoftButton onClick={() => setDialog('projeto')}><Plus size={16} />Novo projeto</SoftButton>}
+      </nav>
+      <div className="side-bottom">
+        {!demo && <SoftButton onClick={() => setDialog('workspace')}><Plus size={16} />Novo workspace</SoftButton>}
+        {manager && <SoftButton onClick={() => setDialog('workspace-name')}><Settings size={16} />Editar workspace</SoftButton>}
+        <SoftButton aria-pressed={view === 'guide'} onClick={() => show('guide')}><BookOpen size={17} />Como funciona</SoftButton>
+        <div className="account"><Avatar name={auth.user?.nome ?? 'Usuário'} /><span>{auth.user?.nome}<small>{demo ? 'Demonstração pública' : 'Minha conta'}</small></span>
+          <SoftButton title="Sair" aria-label="Sair" onClick={() => setDialog('sair')}><LogOut size={16} /></SoftButton></div>
+      </div>
     </Sidebar>
     <Content>
-      <Row className="board-heading"><div><small>PLANEJAMENTO E ENTREGAS</small><h1>{current?.nome ?? 'TaskManager'}</h1></div>{current && <span role="status">{online ? 'Ao vivo' : 'Offline'}</span>}</Row>
-      {error && !dialog && <ErrorMessage>{error}</ErrorMessage>}
-      {loading && <p role="status">Carregando workspaces…</p>}
-      {!current && !loading && <Panel>Crie um workspace para organizar seus projetos.</Panel>}
-      {current && <Panel as="section" aria-label="Resumo do workspace">
-        <Row><strong>{projects.filter(item => !item.arquivado).length} projetos</strong>
-          <span>{taskTotals.count} tarefas</span><span>{taskTotals.done} concluídas</span>
-          <span>{taskTotals.working} em andamento</span><span>{taskTotals.late} atrasadas</span></Row>
-        <Row aria-label="Distribuição de prioridades">{Object.entries(priorities).map(([key, label]) =>
-          <span key={key}>{label}: {projects.filter(item => !item.arquivado)
-            .reduce((sum, item) => sum + Number(item[key as keyof typeof priorities]), 0)}</span>)}</Row>
-        {activity.length > 0 && <details><summary>Atividade recente</summary><ul>
-          {activity.map(item => <li key={item.id}>{item.nome} · {item.acao} — {item.titulo}</li>)}
-        </ul></details>}
-      </Panel>}
-      {project && <>
-        <Panel>
-          <Row><h2>{project.nome}</h2>
-            <label className="project-progress"><progress max={Math.max(1, Number(project.tarefas))} value={Number(project.concluidas)} />{project.concluidas} de {project.tarefas} concluídas</label>
-            {manager && <SoftButton onClick={() => setDialog('editar-projeto')}>Editar projeto</SoftButton>}
-            {writable && <Button onClick={() => { setSelected(null); setDialog('tarefa') }}>Nova tarefa</Button>}
-          </Row>
-          {project.descricao && <p>{project.descricao}</p>}
-          <Row>
-            <label>Busca<input value={filter.busca} onChange={event => updateFilter('busca', event.target.value)} /></label>
+      <Topbar>
+        <Row><SoftButton className="icon-button" aria-label={collapsed ? 'Abrir navegação' : 'Recolher navegação'}
+          aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose size={18} /></SoftButton>
+          <span className="breadcrumb"><Boxes size={15} /> {current?.nome ?? 'TaskManager'} <ChevronRight size={13} /> <strong>{activeTitle}</strong></span></Row>
+        <Row>{current && <span className="connection" data-online={online} role="status"><Radio size={14} />{online ? 'Ao vivo' : 'Offline'}</span>}
+          <SoftButton onClick={() => setTour(resumeTour)}><CircleHelp size={16} />{resumeTour ? 'Continuar tour' : 'Conheça o sistema'}</SoftButton></Row>
+      </Topbar>
+      <div className="page-body">
+        {error && !dialog && <Row><ErrorMessage>{error}</ErrorMessage><SoftButton onClick={() => { setError(''); setRevision(value => value + 1) }}>Tentar novamente</SoftButton></Row>}
+        {(loading || (workspaceLoading && !projects.length)) && <Panel role="status">Carregando workspace…</Panel>}
+        {!current && !loading && !error && view !== 'guide' && <Panel>Crie um workspace para organizar seus projetos.</Panel>}
+        {demo && current && view !== 'guide' && <div className="simulation">
+          <Row><FlaskConical size={17} /><strong>{simulation ? 'Simulação interativa' : 'Demonstração pública'}</strong>
+            <small>{simulation ? 'As mudanças ficam neste navegador durante a sessão.' : 'Explore os projetos fictícios e teste o fluxo do quadro.'}</small></Row>
+          <Row>{simulation && <SoftButton onClick={() => setMoves({})}><RotateCcw size={15} />Restaurar cenário</SoftButton>}
+            <SoftButton onClick={() => { if (simulation) { setSimulation(false); setMoves({}) } else tryBoard() }}>
+              {simulation ? 'Encerrar simulação' : 'Experimentar Kanban'}</SoftButton></Row>
+        </div>}
+        {view === 'guide' && <><ProjectHeader><div><h1>Como funciona</h1><p>Da organização das equipes à entrega das tarefas.</p></div></ProjectHeader><HowItWorks /></>}
+        {view === 'overview' && current && <>
+          <ProjectHeader><div><h1>Visão geral</h1><p>Produtividade e prazos de {current.nome}</p></div><Activity size={29} /></ProjectHeader>
+          {overviewError ? <Row><ErrorMessage>{overviewError}</ErrorMessage><SoftButton onClick={() => setRevision(value => value + 1)}>Tentar novamente</SoftButton></Row> :
+            workspaceTasks ? <Suspense fallback={<Panel role="status">Carregando gráficos…</Panel>}>
+              <Dashboard projects={projects} tasks={dashboardTasks} activity={activity} open={chooseProject} />
+            </Suspense> :
+              <Panel role="status">Carregando indicadores…</Panel>}
+        </>}
+        {view === 'board' && current && !project && !workspaceLoading && !error && <Panel>Nenhum projeto neste workspace.</Panel>}
+        {view === 'board' && project && <>
+          <ProjectHeader>
+            <div className="project-title"><span className="project-icon"><Folder size={24} /></span><div><h1>{project.nome}</h1>
+              {project.descricao && <p>{project.descricao}</p>}</div></div>
+            <Row>
+              <div className="team" aria-label="Colaboradores do workspace">{collaborators.slice(0, 5).map(member => <Avatar key={member.id} name={member.nome} />)}
+                {collaborators.length > 5 && <button className="avatar" title="Ver colaboradores" onClick={() => setDialog('membros')}>+{collaborators.length - 5}</button>}</div>
+              <div className="project-progress"><span><CheckCheck size={15} /> {projectDone}/{projectTotal} concluídas <strong>{projectPercent}%</strong></span>
+                <progress aria-label="Conclusão do projeto" max={projectTotal || 1} value={projectDone} /></div>
+              {manager && <SoftButton className="icon-button" title="Editar projeto" aria-label="Editar projeto" onClick={() => setDialog('editar-projeto')}><Settings size={17} /></SoftButton>}
+              {writable && <Button onClick={() => { setSelected(null); setDialog('tarefa') }}><Plus size={17} /> Nova tarefa</Button>}
+            </Row>
+          </ProjectHeader>
+          <Toolbar aria-label="Filtros de tarefas">
+            <label className="search"><Search size={16} /><input aria-label="Busca" maxLength={150} placeholder="Buscar tarefas…" value={filter.busca} onChange={event => updateFilter('busca', event.target.value)} /></label>
             <label>Status<select value={filter.status} onChange={event => updateFilter('status', event.target.value)}>
               <option value="">Todos</option>{stages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></label>
@@ -241,23 +341,24 @@ export function Board() {
               <option value="">Todos</option>{members.map(member => <option key={member.id} value={member.id}>{member.nome}</option>)}
             </select></label>
             <label>Prazo até<input type="date" value={filter.ate} onChange={event => updateFilter('ate', event.target.value)} /></label>
-          </Row>
-        </Panel>
-        <DndContext sensors={sensors} onDragEnd={drop}>
-          <Columns aria-label="Quadro Kanban">
-            {stages.filter(([status]) => !filter.status || filter.status === status).map(([status, label]) =>
-              <Stage key={status} status={status} title={label} tasks={tasks.filter(item => item.status === status)}
-                writable={writable && !busy} move={move} open={task => { setSelected(task); setDetail(null); setDialog('detalhe') }} />)}
-          </Columns>
-        </DndContext>
-        {(page > 1 || hasMore) && <Row>
-          <SoftButton disabled={page <= 1} onClick={() => setPage(previous => previous - 1)}>Anterior</SoftButton>
-          <span>Página {page}</span>
-          <SoftButton disabled={!hasMore} onClick={() => setPage(previous => previous + 1)}>Próxima</SoftButton>
-        </Row>}
-      </>}
+          </Toolbar>
+          {simulating && overviewError && <Row><ErrorMessage>{overviewError}</ErrorMessage><SoftButton onClick={() => setRevision(value => value + 1)}>Tentar novamente</SoftButton></Row>}
+          {(simulating ? !workspaceTasks && !overviewError : taskLoading && !tasks.length && !error) && <Panel role="status">Carregando tarefas…</Panel>}
+          <Kanban key={project.id} tasks={visibleTasks} statusFilter={filter.status}
+            writable={(simulating && !project.arquivado || writable) && !busy && !pendingMove} move={move}
+            open={task => { setSelected(task); setDetail(null); setDialog('detalhe') }} />
+          {!simulating && (page > 1 || hasMore) && <Row>
+            <SoftButton disabled={page <= 1} onClick={() => setPage(previous => previous - 1)}>Anterior</SoftButton>
+            <span>Página {page}</span>
+            <SoftButton disabled={!hasMore} onClick={() => setPage(previous => previous + 1)}>Próxima</SoftButton>
+          </Row>}
+        </>}
+      </div>
     </Content>
-    {dialog && <Modal title={dialogTitle()} close={() => { if (!busy) { setDialog(null); setError('') } }}>
+    {tour !== null && <Tour step={tour} change={setTour} close={() => { setTour(null); setResumeTour(0) }}
+      tryBoard={() => { setResumeTour(4); tryBoard() }}
+      showOverview={() => { setTour(null); setResumeTour(5); show('overview') }} />}
+    {dialog && <Modal drawer={dialog === 'detalhe'} title={dialogTitle()} close={() => { if (!busy) { setDialog(null); setError('') } }}>
       {error && <ErrorMessage>{error}</ErrorMessage>}
       {(dialog === 'workspace' || dialog === 'workspace-name') && <StackedForm onSubmit={event => {
         event.preventDefault()
@@ -305,10 +406,14 @@ export function Board() {
         <Button disabled={busy}>Salvar tarefa</Button>
       </StackedForm>}
       {dialog === 'detalhe' && selected && <>
-        <p>{selected.descricao || 'Sem descrição.'}</p>
+        <Row className="detail-meta"><span>TM-{selected.id}</span><strong>{priorities[selected.prioridade]}</strong>
+          <span>{stages.find(([status]) => status === selected.status)?.[1]}</span></Row>
+        <p>{selected.responsavel ? 'Responsável · ' + selected.responsavel : 'Sem responsável'}<br />
+          {selected.prazo ? 'Prazo · ' + shortDate(selected.prazo) : 'Sem prazo'}</p>
+        <h3>Descrição</h3><p>{selected.descricao || 'Sem descrição.'}</p>
         {writable && <SoftButton onClick={() => setDialog('tarefa')}>Editar tarefa</SoftButton>}
         <h3>Comentários</h3>
-        {!detail && <p role="status">Carregando…</p>}
+        {!detail && !error && <p role="status">Carregando…</p>}
         {detail?.comentarios.length === 0 && <p>Sem comentários.</p>}
         <ul>{detail?.comentarios.map(item => <li key={item.id}><strong>{item.nome}</strong> — {item.texto}</li>)}</ul>
         {writable && <StackedForm onSubmit={event => {
@@ -349,42 +454,4 @@ function Assignee({ members, current }: { members: Member[]; current?: number | 
     <option value="">Sem responsável</option>
     {members.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
   </select></label>
-}
-
-type StageProps = {
-  status: Status; title: string; tasks: Task[]; writable: boolean
-  move: (task: Task, status: Status, before?: number) => void; open: (task: Task) => void
-}
-
-function Stage({ status, title, tasks, writable, move, open }: StageProps) {
-  const drop = useDroppable({ id: 'coluna-' + status, data: { status }, disabled: !writable })
-  return <Column ref={drop.setNodeRef} data-over={drop.isOver} data-stage={status}>
-    <h2>{title} · {tasks.length}</h2>
-    {tasks.length === 0 && <small>Nenhuma tarefa.</small>}
-    {tasks.map((task, index) => <Card key={task.id} task={task} previous={tasks[index - 1]} writable={writable} move={move} open={open} />)}
-  </Column>
-}
-
-function Card({ task, previous, writable, move, open }: {
-  task: Task; previous?: Task; writable: boolean; move: StageProps['move']; open: StageProps['open']
-}) {
-  const drag = useDraggable({ id: task.id, disabled: !writable })
-  const drop = useDroppable({ id: 'tarefa-' + task.id, data: { status: task.status, before: task.id }, disabled: !writable })
-  const transform = drag.transform ? 'translate(' + drag.transform.x + 'px,' + drag.transform.y + 'px)' : undefined
-  return <TaskCard ref={node => { drag.setNodeRef(node); drop.setNodeRef(node) }} style={{ transform }} data-over={drop.isOver}>
-    <div className="card-meta"><span>#T{task.id}</span><strong data-priority={task.prioridade}>{priorities[task.prioridade]}</strong></div>
-    <SoftButton className="task-title" onClick={() => open(task)}>{task.titulo}</SoftButton>
-    {!!task.etiquetas.length && <ul aria-label="Etiquetas">{task.etiquetas.map(label => <li key={label}>{label}</li>)}</ul>}
-    <div className="task-footer">
-      {task.responsavel ? <span className="task-owner"><span aria-hidden="true" className="avatar">{task.responsavel.split(' ').slice(0, 2).map(name => name[0]).join('')}</span>{task.responsavel}</span> : <small>Sem responsável</small>}
-      {task.prazo && <time dateTime={task.prazo} data-late={task.status !== 'concluido' && task.prazo < new Date().toLocaleDateString('sv-SE')}>{task.prazo.split('-').reverse().join('/')}</time>}
-    </div>
-    {writable && <Row>
-      <SoftButton className="handle" aria-label={'Arrastar ' + task.titulo} {...drag.attributes} {...drag.listeners}>↕</SoftButton>
-      <select aria-label={'Status de ' + task.titulo} value={task.status} onChange={event => move(task, event.target.value as Status)}>
-        {stages.map(([status, title]) => <option value={status} key={status}>{title}</option>)}
-      </select>
-      {previous && <SoftButton aria-label={'Subir ' + task.titulo} onClick={() => move(task, task.status, previous.id)}>↑</SoftButton>}
-    </Row>}
-  </TaskCard>
 }

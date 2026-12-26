@@ -7,9 +7,15 @@ Abra o [site publicado](https://taskmanager-romulobass08.vercel.app/login) e esc
 
 Quadro colaborativo para organizar projetos e acompanhar tarefas por workspace. O servidor verifica o papel e a sessão antes de aceitar operações. A API e a interface têm builds independentes.
 
-![Quadro Kanban no desktop](docs/capturas/quadro-1366.png)
+![Quadro Kanban no desktop](docs/capturas/quadro-1280.png)
 
-[Captura mobile](docs/capturas/quadro-390.png)
+[Captura mobile](docs/capturas/quadro-390.png) · [Visão geral](docs/capturas/dashboard-1280.png)
+
+Na demonstração, use **Conheça o sistema** para abrir o tour e **Experimentar Kanban** para mover tarefas fictícias. A aplicação lê o quadro da API e guarda as mudanças da simulação na memória da página. **Restaurar cenário** limpa as movimentações locais.
+
+No quadro operacional, use a alça para arrastar ou pressione Espaço, mova com as setas e pressione Espaço para soltar. Escape cancela. O menu **Mover tarefa** permite mudar o status e reordenar sem arrastar. Movimentações autorizadas são gravadas com a versão da tarefa e sincronizadas via Socket.IO.
+
+O quadro usa dnd-kit (MIT), a Visão geral usa Chart.js e @kurkle/color (MIT), e os ícones usam Lucide (ISC). O build gera os avisos de dependências em `dist/.vite/license.md` do frontend.
 
 ## Executar no Windows
 

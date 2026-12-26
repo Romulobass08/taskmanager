@@ -163,7 +163,8 @@ export function boardRouter(pool: Pool, publish: (workspaceId: number) => void) 
     const offset = taskPageOffset(query.pagina)
     const [rows] = await db.execute<RowDataPacket[]>(`
       SELECT t.id,t.titulo,t.descricao,t.responsavelId,t.prioridade,t.status,t.ordem,t.versao,t.criadaEm,
-      DATE_FORMAT(t.prazo,'%Y-%m-%d') prazo,u.nome responsavel
+      DATE_FORMAT(t.prazo,'%Y-%m-%d') prazo,u.nome responsavel,
+      (SELECT COUNT(*) FROM TblComentario c WHERE c.tarefaId=t.id) comentarios
       FROM TblTarefa t LEFT JOIN TblUsuario u ON u.id=t.responsavelId
       WHERE t.projetoId=? AND (?='' OR LOCATE(?,t.titulo)>0 OR LOCATE(?,t.descricao)>0)
       AND (? IS NULL OR t.status=?) AND (? IS NULL OR t.prioridade=?)
