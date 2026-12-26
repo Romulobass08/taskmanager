@@ -54,7 +54,7 @@ const Dialog = styled.dialog`
   padding: 24px;
   max-width: min(420px, calc(100% - 32px));
   color: ${({ theme }) => theme.ink};
-  &::backdrop { background: #142b2799; }
+  &::backdrop { background: #241336AA; }
   p { margin: 12px 0 20px; }
 `
 
