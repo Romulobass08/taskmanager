@@ -1,23 +1,25 @@
+import { seedAccess, seedDiagnostic, seedFailure } from './seed-access.js'
 import { seedShowcase } from './seed-showcase.js'
 import { seedDemoIdentity } from './seed-demo-identity.js'
-import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
 import bcrypt from 'bcrypt'
 import { createConnection, type RowDataPacket } from 'mysql2/promise'
 import { seedBoard } from './seed-board.js'
 import { databaseEnv, databaseOptions } from '../api/db-config.js'
 
+let stage = 'configuracao'
+
 async function seed() {
   if (process.env.NODE_ENV && process.env.NODE_ENV !== 'development') {
-    throw new Error('Ambiente local não autorizado para o seed.')
+    throw seedFailure('SEED_DESTINO_LOCAL_INVALIDO')
   }
   if (existsSync('.env')) process.loadEnvFile('.env')
   const env = databaseEnv.safeParse(process.env)
-  if (process.env.NODE_ENV !== 'development' || process.env.DB_PROFILE !== 'local' || !env.success
+  if (!env.success) throw seedFailure('SEED_CONFIGURACAO_INVALIDA')
+  if (process.env.NODE_ENV !== 'development' || process.env.DB_PROFILE !== 'local'
       || env.data.DB_HOST !== 'localhost' || env.data.DB_PORT !== 3311
       || env.data.DB_NAME !== 'taskmanager' || env.data.DB_USER !== 'taskmanager') {
-    throw new Error('Ambiente local não autorizado para o seed.')
+    throw seedFailure('SEED_DESTINO_LOCAL_INVALIDO')
   }
 
   const users = [
@@ -26,50 +28,39 @@ async function seed() {
     { email: 'bia@taskmanager.example.test', nome: 'Bia Inventada', papel: 'usuario' },
     { email: 'davi@taskmanager.example.test', nome: 'Davi Inventado', papel: 'usuario' },
   ]
-  const path = 'ACESSOS-TESTE.txt'
-  try {
-    const content = users.map(user => `${user.email}\t${randomBytes(24).toString('hex')}\t${user.papel}`).join('\n')
-    await writeFile(path, content + '\n', { flag: 'wx', mode: 0o600 })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-  }
-  const lines = (await readFile(path, 'utf8')).trimEnd().split(/\r?\n/)
-  if (lines.length !== users.length) throw new Error('Arquivo de acessos incompatível.')
-  const credentials = users.map((user, index) => {
-    const [email, password, role] = lines[index].split('\t')
-    if (email !== user.email || role !== user.papel || !/^[a-f0-9]{48}$/.test(password ?? '')) {
-      throw new Error('Arquivo de acessos incompatível.')
-    }
-    return { ...user, password }
-  })
+  stage = 'arquivo_de_acessos'
+  const credentials = await seedAccess(users, 24)
 
+  stage = 'conexao_tls'
   const connection = await createConnection(databaseOptions(env.data))
   try {
+    stage = 'identidades'
     await connection.beginTransaction()
     for (const user of credentials) {
-      const hash = await bcrypt.hash(user.password, 12)
+      const hash = await bcrypt.hash(user.senha, 12)
       await connection.execute(`
         INSERT INTO TblUsuario (nome,email,senhaHash,papel) VALUES (?,?,?,?)
         ON DUPLICATE KEY UPDATE id=id`, [user.nome, user.email, hash, user.papel])
       const [[stored]] = await connection.execute<RowDataPacket[]>(
         'SELECT papel,ativo,senhaHash FROM TblUsuario WHERE email=? FOR UPDATE', [user.email])
-      if (!stored?.ativo || stored.papel !== user.papel || !(await bcrypt.compare(user.password, stored.senhaHash))) {
-        throw new Error('A conta existente não corresponde ao seed.')
+      if (!stored?.ativo || stored.papel !== user.papel || !(await bcrypt.compare(user.senha, stored.senhaHash))) {
+        throw seedFailure('SEED_IDENTIDADE_DIVERGENTE')
       }
     }
+    stage = 'workspaces'
     await seedBoard(connection, users.map(user => user.email))
     await seedShowcase(connection, await seedDemoIdentity(connection, 'usuario'))
     await connection.commit()
     console.log('Seed local concluído. Consulte ACESSOS-TESTE.txt.')
   } catch (error) {
-    await connection.rollback()
+    await connection.rollback().catch(() => {})
     throw error
   } finally {
     await connection.end()
   }
 }
 
-seed().catch(() => {
-  console.error('Seed local interrompido. Confira o destino, o TLS, as migrações e o arquivo de acessos.')
+seed().catch(error => {
+  console.error('Seed local interrompido. Confira o destino, o TLS, as migrações e o arquivo de acessos.', seedDiagnostic(error, stage))
   process.exitCode = 1
 })

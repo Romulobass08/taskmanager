@@ -1,3 +1,4 @@
+import { seedFailure } from './seed-access.js'
 import { randomBytes } from 'node:crypto'
 import bcrypt from 'bcrypt'
 import type { Connection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -23,14 +24,14 @@ export async function seedShowcase(db: Connection, visitor: number) {
     [visitor, 'visualizador'])
   const matched = rooms.filter(room => existing.some(item => item.nome === room.name))
   if (matched.length === rooms.length) return
-  if (matched.length) throw new Error('Carga demonstrativa parcial. Confira os vínculos antes de prosseguir.')
+  if (matched.length) throw seedFailure('SEED_VITRINE_PARCIAL')
   const members = []
   for (const [index, name] of people.entries()) {
     const email = 'colaborador-vitrine-' + (index + 1) + '@taskmanager.example.test'
     await db.execute("INSERT INTO TblUsuario (nome,email,senhaHash,papel) VALUES (?,?,?,'usuario') ON DUPLICATE KEY UPDATE id=id",
       [name, email, await bcrypt.hash(randomBytes(32).toString('hex'), 12)])
     const [[member]] = await db.execute<RowDataPacket[]>('SELECT id,ativo,papel FROM TblUsuario WHERE email=? FOR UPDATE', [email])
-    if (!member?.ativo || member.papel !== 'usuario') throw new Error('Colaborador fictício inválido.')
+    if (!member?.ativo || member.papel !== 'usuario') throw seedFailure('SEED_IDENTIDADE_DIVERGENTE')
     members.push(Number(member.id))
   }
   for (const [roomIndex, room] of rooms.entries()) {
