@@ -51,3 +51,7 @@ As integrações e o Playwright usam exclusivamente a pilha local. O valor reser
 ## Publicação e limites
 
 O projeto ainda não foi publicado. O [roteiro](docs/DEPLOYMENT.md) descreve as validações e a separação de migrador, API e conta de demonstração. O [material de estudo](material-de-estudo/01-taskmanager.md) vincula as decisões à implementação. OAuth real, demonstração pública e homologação TiDB estão pendentes. A colaboração em tempo real opera em uma instância, sem Redis obrigatório.
+
+## Primeiro acesso à demonstração
+
+O formulário é exibido enquanto o ambiente é preparado. A leitura de disponibilidade da demonstração faz até seis tentativas para se recuperar de falhas temporárias. Se a sequência terminar sem sucesso, use **Tentar novamente**. O botão de demonstração depende da confirmação da API e o login não é reenviado automaticamente.

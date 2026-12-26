@@ -1,3 +1,5 @@
+import { DemoAccess } from './DemoAccess.js'
+import { isTemporaryReadError } from './demo-read.js'
 import { Board } from './pages/Board.js'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -86,14 +88,7 @@ function AccessForm({ signup = false }: { signup?: boolean }) {
   const location = useLocation()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [demoAvailable, setDemoAvailable] = useState(false)
-  useEffect(() => {
-    const controller = new AbortController()
-    void api.get('/auth/demo', { signal: controller.signal }).then(response => {
-      setDemoAvailable(response.data.resultado?.[0]?.disponivel === true)
-    }).catch(() => {})
-    return () => controller.abort()
-  }, [])
+  const [demoRetry, setDemoRetry] = useState(0)
   const [googleEnabled, setGoogleEnabled] = useState(false)
   useEffect(() => {
     if (signup) return
@@ -103,12 +98,11 @@ function AccessForm({ signup = false }: { signup?: boolean }) {
     }).catch(() => {})
     return () => controller.abort()
   }, [signup])
-  if (auth.loading) return <SessionStatus />
   if (auth.user) return <Navigate to="/dashboard" replace />
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || auth.loading) return
     const fields = new FormData(event.currentTarget)
     const credentials = { email: String(fields.get('email')), senha: String(fields.get('senha')) }
     if (new TextEncoder().encode(credentials.senha).length > 72) {
@@ -141,22 +135,25 @@ function AccessForm({ signup = false }: { signup?: boolean }) {
       <FormCard>
         <h1>{signup ? 'Criar conta' : 'Entrar'}</h1>
         {!signup && location.state?.registered && <p role="status">Conta criada. Entre para continuar.</p>}
-        {(error || auth.restoreError) && <ErrorMessage>{error || auth.restoreError}</ErrorMessage>}
+        {error && <ErrorMessage>{error}</ErrorMessage>}
         <Form onSubmit={submit} aria-busy={busy}>
           {signup && <Input label="Nome" name="nome" autoComplete="name" minLength={2} maxLength={100} required />}
           <Input label="E-mail" name="email" type="email" autoComplete="email" maxLength={254} required />
           <Input label="Senha" name="senha" type="password" autoComplete={signup ? 'new-password' : 'current-password'}
             minLength={12} maxLength={72} required aria-describedby={signup ? 'password-help' : undefined} />
           {signup && <Muted id="password-help">Use pelo menos 12 caracteres e até 72 bytes.</Muted>}
-          <Button type="submit" disabled={busy}>{busy ? 'Aguarde…' : signup ? 'Criar conta' : 'Entrar'}</Button>
+          <Button type="submit" disabled={busy || auth.loading}>{busy ? 'Aguarde…' : signup ? 'Criar conta' : 'Entrar'}</Button>
         </Form>
-    {!signup && demoAvailable && <Button type="button" disabled={busy} onClick={async () => {
+    {!signup && <DemoAccess api={api} Button={Button} disabled={busy || auth.loading} recover={demoRetry} enter={async () => {
       setBusy(true)
       setError('')
       try { await auth.demo() }
-      catch (failure) { setError(errorMessage(failure)) }
+      catch (failure) {
+        if (isTemporaryReadError(failure)) setDemoRetry(value => value + 1)
+        else setError(errorMessage(failure))
+      }
       finally { setBusy(false) }
-    }}>Experimentar demonstração</Button>}
+    }} />}
         {!signup && googleEnabled && <a href={api.defaults.baseURL + '/auth/google/start'}>Continuar com Google</a>}
         {!signup && new URLSearchParams(location.search).has('google') && <ErrorMessage>Não foi possível entrar com Google.</ErrorMessage>}
         {signup && <p>Já tem conta? <Link to="/login">Entrar</Link></p>}
@@ -181,7 +178,7 @@ function App() {
           <Header><Link to="/">TaskManager</Link></Header>
           <Main>
             <Routes>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/" element={<Navigate to="/login" replace />} />
               <Route path="/login" element={<AccessForm key="login" />} />
               <Route path="/cadastro" element={showSignup ? <AccessForm key="signup" signup /> : <Navigate to="/login" replace />} />
               <Route element={<ProtectedRoute />}><Route path="/dashboard" element={<Board />} /></Route>
