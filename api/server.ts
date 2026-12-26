@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { boardRouter } from './routes/board.js'
-import { googleRouter } from './routes/google.js'
 import { attachBoardSockets } from './sockets/board.js'
 import { createPool } from 'mysql2/promise'
 import winston from 'winston'
@@ -48,20 +47,15 @@ try {
   process.exit(1)
 }
 const origins = production ? [webOrigin] : [webOrigin, appOrigin]
-const googleId = process.env.GOOGLE_CLIENT_ID
-const googleSecret = process.env.GOOGLE_CLIENT_SECRET
 const app = createApp(mysqlStore(pool), {
   secret: env.JWT_SECRET,
   origins,
   board: boardRouter(pool, workspace => {
     void sockets.publish(workspace).catch(error => logger.warn('Falha ao avisar sobre mudança.', diagnosticDetails(error)))
   }),
-  google: googleId && googleSecret ? establish => googleRouter(pool, {
-    clientId: googleId, clientSecret: googleSecret, webOrigin, callbackOrigin: production ? webOrigin : appOrigin, secret: env.JWT_SECRET,
-    secureCookie: env.COOKIE_SECURE === 'true',
-  }, establish) : undefined,
   secureCookie: env.COOKIE_SECURE === 'true',
-  registrationEnabled: !production,
+  registrationEnabled: false,
+  demoEnabled: false,
 })
 
 const server = createServer(app)

@@ -1,13 +1,16 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Activity, BookOpen, Boxes, CheckCheck, ChevronRight, CircleHelp, FlaskConical, Folder, LayoutDashboard, LayoutPanelLeft, LogOut, PanelLeftClose, Plus, Radio, RotateCcw, Search, Settings, Users } from 'lucide-react'
 
 import { HowItWorks, Tour } from './BoardGuide.js'
 import { Avatar, Kanban } from './Kanban.js'
 import { moveTask, priorities, shortDate, stages, type Activity as ActivityEntry, type Move, type Project, type Status, type Task, type TaskPage } from './board-data.js'
 import { io } from 'socket.io-client'
-import { api, errorMessage, useAuth } from '../auth.js'
+import { api, AuthContext, errorMessage } from '../auth.js'
 import { Button, ErrorMessage, Modal } from '../components.js'
 import { Shell, Sidebar, Content, Row, SoftButton, Panel, StackedForm, Brand, ProjectHeader, Toolbar, Topbar } from './Board.styles.js'
+
+import { boardFixture } from './board-fixture.js'
+import { Link } from 'react-router-dom'
 
 const Dashboard = lazy(() => import('./Dashboard.js').then(module => ({ default: module.Dashboard })))
 
@@ -19,8 +22,8 @@ type Comment = { id: number; nome: string; texto: string }
 type Detail = { comentarios: Comment[]; historico: ActivityEntry[] }
 type Dialog = 'workspace' | 'workspace-name' | 'projeto' | 'editar-projeto' | 'tarefa' | 'detalhe' | 'membros' | 'sair'
 
-export function Board() {
-  const auth = useAuth()
+export function Board({ local = false }: { local?: boolean }) {
+  const auth = useContext(AuthContext)
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
   const [workspaceId, setWorkspaceId] = useState(0)
   const [projects, setProjects] = useState<Project[]>([])
@@ -52,7 +55,7 @@ export function Board() {
   const [workspaceLoading, setWorkspaceLoading] = useState(false)
   const [pendingMove, setPendingMove] = useState<(Move & { project: number }) | null>(null)
   const moveInFlight = useRef(false)
-  const demo = auth.user?.email === 'demo@taskmanager.example.test'
+  const demo = local || auth?.user?.email === 'demo@taskmanager.example.test'
   const simulating = demo && simulation
   const needsWorkspaceTasks = view === 'overview' || simulating
   const current = workspaces.find(item => item.id === workspaceId)
@@ -61,15 +64,16 @@ export function Board() {
   const manager = current?.papel === 'proprietario' || current?.papel === 'administrador'
   const base = '/workspaces/' + workspaceId
   const taskPath = base + '/projetos/' + projectId + '/tarefas'
-  const headers = { Authorization: 'Bearer ' + auth.token }
+  const headers = { Authorization: 'Bearer ' + auth?.token }
 
   async function load<T>(path: string, signal: AbortSignal, params?: object) {
+    if (local) return boardFixture(path, params) as T[]
     const response = await api.get<{ resultado: T[] }>(path, { headers, signal, params })
     return response.data.resultado
   }
 
   useEffect(() => {
-    if (!auth.token) return
+    if (!local && !auth?.token) return
     const controller = new AbortController()
     load<Workspace>('/workspaces', controller.signal).then(rows => {
       setWorkspaces(rows)
@@ -77,10 +81,10 @@ export function Board() {
     }).catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [auth.token, revision])
+  }, [auth?.token, revision])
 
   useEffect(() => {
-    if (!workspaceId || !auth.token) return
+    if (!workspaceId || (!local && !auth?.token)) return
     const controller = new AbortController()
     setWorkspaceLoading(true)
     Promise.all([
@@ -95,10 +99,10 @@ export function Board() {
     }).catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) })
       .finally(() => { if (!controller.signal.aborted) setWorkspaceLoading(false) })
     return () => controller.abort()
-  }, [workspaceId, auth.token, revision])
+  }, [workspaceId, auth?.token, revision])
 
   useEffect(() => {
-    if (!workspaceId || !projectId || !auth.token) return
+    if (!workspaceId || !projectId || (!local && !auth?.token)) return
     const controller = new AbortController()
     setTaskLoading(true)
     const params = { ...Object.fromEntries(Object.entries(filter).filter(([, value]) => value)), pagina: page }
@@ -109,10 +113,10 @@ export function Board() {
     }).catch(failure => { if (!controller.signal.aborted) { setPendingMove(null); setError(errorMessage(failure)) } })
       .finally(() => { if (!controller.signal.aborted) setTaskLoading(false) })
     return () => controller.abort()
-  }, [workspaceId, projectId, auth.token, filter, page, revision])
+  }, [workspaceId, projectId, auth?.token, filter, page, revision])
 
   useEffect(() => {
-    if (!needsWorkspaceTasks || !workspaceId || !auth.token || workspaceLoading) return
+    if (!needsWorkspaceTasks || !workspaceId || (!local && !auth?.token) || workspaceLoading) return
     const controller = new AbortController()
     setOverviewError('')
     Promise.all(projects.filter(item => !item.arquivado || (simulating && item.id === projectId)).map(async item => {
@@ -129,13 +133,13 @@ export function Board() {
     })).then(entries => { if (!controller.signal.aborted) setWorkspaceTasks(Object.fromEntries(entries)) })
       .catch(failure => { if (!controller.signal.aborted) setOverviewError(errorMessage(failure)) })
     return () => controller.abort()
-  }, [needsWorkspaceTasks, projects, workspaceId, auth.token, workspaceLoading, simulating, projectId])
+  }, [needsWorkspaceTasks, projects, workspaceId, auth?.token, workspaceLoading, simulating, projectId])
 
   useEffect(() => {
-    if (!workspaceId || !auth.token) return
+    if (local || !workspaceId || !auth?.token) return
     const origin = import.meta.env.MODE === 'vercel' ? import.meta.env.VITE_SOCKET_ORIGIN : 'http://localhost:3003'
     if (!origin) return
-    const socket = io(origin, { autoConnect: false, transports: ['websocket'], auth: { token: auth.token } })
+    const socket = io(origin, { autoConnect: false, transports: ['websocket'], auth: { token: auth?.token } })
     socket.on('connect', () => socket.emit('workspace:assinar', workspaceId, (ok: boolean) => {
       setOnline(ok)
       if (ok) setRevision(previous => previous + 1)
@@ -149,7 +153,7 @@ export function Board() {
     })
     socket.connect()
     return () => { socket.removeAllListeners(); socket.disconnect(); setOnline(false) }
-  }, [workspaceId, auth.token])
+  }, [workspaceId, auth?.token])
 
   useEffect(() => {
     if (dialog !== 'detalhe' || !selected || !projectId) return
@@ -157,10 +161,10 @@ export function Board() {
     load<Detail>(taskPath + '/' + selected.id + '/comentarios', controller.signal).then(([value]) => setDetail(value))
       .catch(failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) })
     return () => controller.abort()
-  }, [dialog, selected?.id, projectId, auth.token, revision])
+  }, [dialog, selected?.id, projectId, auth?.token, revision])
 
   async function mutate(method: 'post' | 'patch' | 'delete', path: string, data?: object, close = true) {
-    if (busy) return
+    if (busy || local) return
     setBusy(true)
     setError('')
     try {
@@ -283,8 +287,8 @@ export function Board() {
         {!demo && <SoftButton onClick={() => setDialog('workspace')}><Plus size={16} />Novo workspace</SoftButton>}
         {manager && <SoftButton onClick={() => setDialog('workspace-name')}><Settings size={16} />Editar workspace</SoftButton>}
         <SoftButton aria-pressed={view === 'guide'} onClick={() => show('guide')}><BookOpen size={17} />Como funciona</SoftButton>
-        <div className="account"><Avatar name={auth.user?.nome ?? 'Usuário'} /><span>{auth.user?.nome}<small>{demo ? 'Demonstração pública' : 'Minha conta'}</small></span>
-          <SoftButton title="Sair" aria-label="Sair" onClick={() => setDialog('sair')}><LogOut size={16} /></SoftButton></div>
+        <div className="account"><Avatar name={auth?.user?.nome ?? 'Usuário'} /><span>{auth?.user?.nome}<small>{demo ? 'Demonstração pública' : 'Minha conta'}</small></span>
+          {local ? <Link to="/login">Acesso operacional</Link> : <SoftButton title="Sair" aria-label="Sair" onClick={() => setDialog('sair')}><LogOut size={16} /></SoftButton>}</div>
       </div>
     </Sidebar>
     <Content>
@@ -292,7 +296,7 @@ export function Board() {
         <Row><SoftButton className="icon-button" aria-label={collapsed ? 'Abrir navegação' : 'Recolher navegação'}
           aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeftClose size={18} /></SoftButton>
           <span className="breadcrumb"><Boxes size={15} /> {current?.nome ?? 'TaskManager'} <ChevronRight size={13} /> <strong>{activeTitle}</strong></span></Row>
-        <Row>{current && <span className="connection" data-online={online} role="status"><Radio size={14} />{online ? 'Ao vivo' : 'Offline'}</span>}
+        <Row>{local && <Link to="/login">Acesso operacional</Link>}{current && <span className="connection" data-online={online} role="status"><Radio size={14} />{local ? 'Dados fictícios' : online ? 'Ao vivo' : 'Offline'}</span>}
           <SoftButton onClick={() => setTour(resumeTour)}><CircleHelp size={16} />{resumeTour ? 'Continuar tour' : 'Conheça o sistema'}</SoftButton></Row>
       </Topbar>
       <div className="page-body">
@@ -425,7 +429,7 @@ export function Board() {
         <h3>Histórico</h3><ul>{detail?.historico.map(item => <li key={item.id}>{item.nome} · {item.acao}</li>)}</ul>
       </>}
       {dialog === 'sair' && <Button onClick={async () => {
-        try { await auth.logout() } catch (failure) { setError(errorMessage(failure)) }
+        try { await auth?.logout() } catch (failure) { setError(errorMessage(failure)) }
       }}>Confirmar saída</Button>}
     </Modal>}
   </Shell>

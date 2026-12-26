@@ -20,17 +20,15 @@ export function errorMessage(error: unknown) {
 }
 
 type Auth = {
-  demo: () => Promise<void>
   token: string | null
   user: User | null
   loading: boolean
   restoreError: string | null
   restore: () => Promise<void>
   login: (data: Credentials) => Promise<void>
-  register: (data: Credentials & { nome: string }) => Promise<void>
   logout: () => Promise<void>
 }
-const AuthContext = createContext<Auth | undefined>(undefined)
+export const AuthContext = createContext<Auth | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null)
@@ -40,7 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pending = useRef<Promise<void> | null>(null)
   const active = useRef(false)
 
-  async function updateSession(path: 'login' | 'refresh' | 'demo', data?: Credentials) {
+  async function updateSession(path: 'login' | 'refresh', data?: Credentials) {
     try {
       const response = await api.post<Envelope<Session>>('/auth/' + path, data)
       const session = response.data.resultado[0]
@@ -95,8 +93,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider value={{
       token, user, loading, restoreError, restore, logout,
       login: data => updateSession('login', data),
-      demo: () => updateSession('demo'),
-      register: async data => { await api.post('/auth/register', data) },
     }}>
       {children}
     </AuthContext.Provider>
