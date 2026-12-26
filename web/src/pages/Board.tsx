@@ -206,7 +206,7 @@ export function Board() {
       </>}
     </Sidebar>
     <Content>
-      <Row><h1>{current?.nome ?? 'TaskManager'}</h1>{current && <span role="status">{online ? '● Ao vivo' : '○ Offline'}</span>}</Row>
+      <Row className="board-heading"><div><small>PLANEJAMENTO E ENTREGAS</small><h1>{current?.nome ?? 'TaskManager'}</h1></div>{current && <span role="status">{online ? 'Ao vivo' : 'Offline'}</span>}</Row>
       {error && !dialog && <ErrorMessage>{error}</ErrorMessage>}
       {loading && <p role="status">Carregando workspaces…</p>}
       {!current && !loading && <Panel>Crie um workspace para organizar seus projetos.</Panel>}
@@ -224,7 +224,7 @@ export function Board() {
       {project && <>
         <Panel>
           <Row><h2>{project.nome}</h2>
-            <span>{Number(project.tarefas) ? Math.round(Number(project.concluidas) * 100 / Number(project.tarefas)) : 0}% concluído</span>
+            <label className="project-progress"><progress max={Math.max(1, Number(project.tarefas))} value={Number(project.concluidas)} />{project.concluidas} de {project.tarefas} concluídas</label>
             {manager && <SoftButton onClick={() => setDialog('editar-projeto')}>Editar projeto</SoftButton>}
             {writable && <Button onClick={() => { setSelected(null); setDialog('tarefa') }}>Nova tarefa</Button>}
           </Row>
@@ -358,7 +358,7 @@ type StageProps = {
 
 function Stage({ status, title, tasks, writable, move, open }: StageProps) {
   const drop = useDroppable({ id: 'coluna-' + status, data: { status }, disabled: !writable })
-  return <Column ref={drop.setNodeRef} data-over={drop.isOver}>
+  return <Column ref={drop.setNodeRef} data-over={drop.isOver} data-stage={status}>
     <h2>{title} · {tasks.length}</h2>
     {tasks.length === 0 && <small>Nenhuma tarefa.</small>}
     {tasks.map((task, index) => <Card key={task.id} task={task} previous={tasks[index - 1]} writable={writable} move={move} open={open} />)}
@@ -372,10 +372,13 @@ function Card({ task, previous, writable, move, open }: {
   const drop = useDroppable({ id: 'tarefa-' + task.id, data: { status: task.status, before: task.id }, disabled: !writable })
   const transform = drag.transform ? 'translate(' + drag.transform.x + 'px,' + drag.transform.y + 'px)' : undefined
   return <TaskCard ref={node => { drag.setNodeRef(node); drop.setNodeRef(node) }} style={{ transform }} data-over={drop.isOver}>
-    <SoftButton onClick={() => open(task)}>{task.titulo}</SoftButton>
-    <small>{priorities[task.prioridade]}{task.prazo && ' · ' + task.prazo}</small>
-    {task.responsavel && <small>{task.responsavel}</small>}
-    {task.etiquetas.length > 0 && <small>{task.etiquetas.join(' · ')}</small>}
+    <div className="card-meta"><span>#T{task.id}</span><strong data-priority={task.prioridade}>{priorities[task.prioridade]}</strong></div>
+    <SoftButton className="task-title" onClick={() => open(task)}>{task.titulo}</SoftButton>
+    {!!task.etiquetas.length && <ul aria-label="Etiquetas">{task.etiquetas.map(label => <li key={label}>{label}</li>)}</ul>}
+    <div className="task-footer">
+      {task.responsavel ? <span className="task-owner"><span aria-hidden="true" className="avatar">{task.responsavel.split(' ').slice(0, 2).map(name => name[0]).join('')}</span>{task.responsavel}</span> : <small>Sem responsável</small>}
+      {task.prazo && <time dateTime={task.prazo} data-late={task.status !== 'concluido' && task.prazo < new Date().toLocaleDateString('sv-SE')}>{task.prazo.split('-').reverse().join('/')}</time>}
+    </div>
     {writable && <Row>
       <SoftButton className="handle" aria-label={'Arrastar ' + task.titulo} {...drag.attributes} {...drag.listeners}>↕</SoftButton>
       <select aria-label={'Status de ' + task.titulo} value={task.status} onChange={event => move(task, event.target.value as Status)}>

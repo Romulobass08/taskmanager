@@ -17,6 +17,8 @@ export const Sidebar = styled.aside`
 `
 export const Content = styled.section`
   display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; width: 100%; gap: 18px;
+  .project-progress { max-width: 220px; }
+  progress { accent-color: #7C3AED; width:100%; }
   h1 { margin: 0; color: #2E174F; font-size: clamp(1.65rem, 4vw, 2.5rem); }
   h2 { margin: 0; font-size: 1rem; color: #2E174F; }
   p { margin: 0; }
@@ -42,6 +44,11 @@ export const Columns = styled.section`
 export const Column = styled.section`
   flex: 1 0 200px; min-height: 230px; display: flex; flex-direction: column; gap: 8px;
   padding: 11px; background: #F3ECFC; border: 1px solid #DED5F0; border-radius: 12px; scroll-snap-align: start;
+  border-top: 3px solid #A899C2;
+  &[data-stage="fazer"] { border-top-color:#6A5ACD; }
+  &[data-stage="andamento"] { border-top-color:#7C3AED; }
+  &[data-stage="revisao"] { border-top-color:#B25499; }
+  &[data-stage="concluido"] { border-top-color:#308067; }
   &[data-over="true"] { border-color: #7C3AED; }
   @media (max-width: 560px) { flex-basis: 78%; }
 `
@@ -49,7 +56,17 @@ export const TaskCard = styled.article`
   padding: 10px; display: flex; flex-direction: column; gap: 8px;
   border: 1px solid #DDD1F0; background: white; border-radius: 9px; overflow-wrap: anywhere;
   &[data-over="true"] { border-top: 3px solid #7C3AED; }
-  small { color: #625276; }
+  small { color:#625276; }
+  .card-meta, .task-footer { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:.76rem; color:#625276; }
+  .card-meta strong { padding:2px 6px; border-radius:5px; background:#EFE6FC; color:#54218A; }
+  .card-meta strong[data-priority="alta"], .card-meta strong[data-priority="urgente"], time[data-late="true"] { background:#FDE7EC; color:#8F2145; }
+  .task-title { font-weight:750; padding:3px 0; width:100%; text-align:left; border:0; }
+  ul { display:flex; flex-wrap:wrap; gap:4px; list-style:none; padding:0; margin:0; }
+  li { padding:2px 6px; border-radius:4px; background:#F2E9F9; color:#5B338B; font-size:.72rem; }
+  .task-owner { display:inline-flex; align-items:center; gap:4px; }
+  .avatar { display:inline-flex; width:23px; height:23px; align-items:center; justify-content:center; border-radius:50%;
+    color:#4D2087; background:#E9DAFC; font-weight:800; }
+  time { padding:2px 4px; border-radius:4px; }
   .handle { touch-action: none; }
 `
 export const StackedForm = styled.form`

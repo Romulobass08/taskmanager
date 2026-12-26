@@ -55,3 +55,9 @@ O projeto ainda não foi publicado. O [roteiro](docs/DEPLOYMENT.md) descreve as 
 ## Primeiro acesso à demonstração
 
 O formulário é exibido enquanto o ambiente é preparado. A leitura de disponibilidade da demonstração faz até seis tentativas para se recuperar de falhas temporárias. Se a sequência terminar sem sucesso, use **Tentar novamente**. O botão de demonstração depende da confirmação da API e o login não é reenviado automaticamente.
+
+## Vitrine local ampliada
+
+O seed local cria três workspaces exclusivos da vitrine, seis projetos, 80 tarefas e 12 colaboradores fictícios com vínculos por workspace. O visitante pertence a esses workspaces como visualizador. A carga é transacional e não é repetida se os três vínculos já estiverem presentes. O Kanban mostra prioridade, identidade do responsável, etiquetas, prazos e progresso por projeto.
+
+O inicializador consolidado está em [Start-PortfolioLocal.ps1](../documentacao/Start-PortfolioLocal.ps1).
