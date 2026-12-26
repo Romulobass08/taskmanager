@@ -19,3 +19,5 @@ ACESSOS-TESTE.txt
 .npmrc
 test-results/
 playwright-report/
+.vercel
+.env*
