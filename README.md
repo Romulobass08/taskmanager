@@ -2,7 +2,7 @@
 
 ## Demonstração pública
 
-Abra o [site publicado](https://taskmanager-romulobass08.vercel.app/login) e escolha **Experimentar demonstração**. O botão cria uma sessão individual sem exigir cadastro ou senha. A demonstração oferece quadro e atividade de um workspace fictício. A sessão pública não cria workspaces e não aceita convites para workspaces privados.
+Abra a [demonstração pública](https://taskmanager-romulobass08.vercel.app/demo). Explore 3 workspaces e 6 projetos, mova e reordene 80 tarefas fictícias e restaure o cenário. A vitrine funciona inteiramente no navegador, sem consumir a API operacional. A [área particular](https://taskmanager-romulobass08.vercel.app/login) exige sessão e não oferece cadastro.
 
 
 Quadro colaborativo para organizar projetos e acompanhar tarefas por workspace. O servidor verifica o papel e a sessão antes de aceitar operações. A API e a interface têm builds independentes.
@@ -11,7 +11,7 @@ Quadro colaborativo para organizar projetos e acompanhar tarefas por workspace. 
 
 [Captura mobile](docs/capturas/quadro-390.png) · [Visão geral](docs/capturas/dashboard-1280.png)
 
-Na demonstração, use **Conheça o sistema** para abrir o tour e **Experimentar Kanban** para mover tarefas fictícias. A aplicação lê o quadro da API e guarda as mudanças da simulação na memória da página. **Restaurar cenário** limpa as movimentações locais.
+Na demonstração, use **Conheça o sistema** para abrir o tour e **Experimentar Kanban** para mover tarefas fictícias. A vitrine carrega o quadro e guarda as mudanças da simulação na memória da página. **Restaurar cenário** limpa as movimentações locais.
 
 No quadro operacional, use a alça para arrastar ou pressione Espaço, mova com as setas e pressione Espaço para soltar. Escape cancela. O menu **Mover tarefa** permite mudar o status e reordenar sem arrastar. Movimentações autorizadas são gravadas com a versão da tarefa e sincronizadas via Socket.IO.
 
@@ -56,11 +56,7 @@ As integrações e o Playwright usam exclusivamente a pilha local. O valor reser
 
 ## Publicação e limites
 
-O projeto ainda não foi publicado. O [roteiro](docs/DEPLOYMENT.md) descreve as validações e a separação de migrador, API e conta de demonstração. O [material de estudo](material-de-estudo/01-taskmanager.md) vincula as decisões à implementação. OAuth real, demonstração pública e homologação TiDB estão pendentes. A colaboração em tempo real opera em uma instância, sem Redis obrigatório.
-
-## Primeiro acesso à demonstração
-
-O formulário é exibido enquanto o ambiente é preparado. A leitura de disponibilidade da demonstração faz até seis tentativas para se recuperar de falhas temporárias. Se a sequência terminar sem sucesso, use **Tentar novamente**. O botão de demonstração depende da confirmação da API e o login não é reenviado automaticamente.
+O [roteiro](docs/DEPLOYMENT.md) descreve a publicação e a separação entre migrador e API. O OAuth fica desabilitado na operação publicada. A colaboração autenticada usa uma instância Socket.IO sem Redis obrigatório.
 
 ## Vitrine local ampliada
 
